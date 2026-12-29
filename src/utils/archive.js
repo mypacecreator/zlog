@@ -6,6 +6,11 @@ function ensureArchivesDir() {
   if (!fs.existsSync(ARCHIVES_DIR)) fs.mkdirSync(ARCHIVES_DIR, { recursive: true });
 }
 
+function lineKey(line) {
+  const m = line.match(/^\[(\d{4}-\d{2}-\d{2})\]\s+(\d{2}:\d{2})-(\d{2}:\d{2})/);
+  return m ? `${m[1]}|${m[2]}|${m[3]}` : null;
+}
+
 function getArchiveFilePath(date) {
   return path.join(ARCHIVES_DIR, `${date.substring(0, 7)}.md`);
 }
@@ -24,17 +29,34 @@ function appendToArchive(date, lines) {
     content += `${prefix}${heading}\n`;
   }
 
-  const existingLines = new Set(content.split('\n'));
-  const newLines = [...new Set(lines)].filter((l) => !existingLines.has(l));
+  // 重複判定: 同一日セクション内の「日付＋開始＋終了」をキーにする
+  // （手動修正・案件種別の付与有無で行文字列が変わっても重複させず、既存行を温存する）
+  const sectionStart = content.indexOf(heading);
+  const sectionRest = content.slice(sectionStart);
+  const sectionEndOffset = sectionRest.indexOf('\n## ', 1);
+  const sectionText = sectionEndOffset === -1 ? sectionRest : sectionRest.slice(0, sectionEndOffset);
+  const existingKeys = new Set();
+  const existingLines = new Set();
+  for (const l of sectionText.split('\n')) {
+    existingLines.add(l);
+    const k = lineKey(l);
+    if (k) existingKeys.add(k);
+  }
+  const seen = new Set();
+  const newLines = [];
+  for (const l of lines) {
+    const k = lineKey(l) || l;
+    if (seen.has(k) || existingKeys.has(k) || existingLines.has(l)) continue;
+    seen.add(k);
+    newLines.push(l);
+  }
 
   if (newLines.length === 0) {
-    console.warn('アーカイブに既に同じ内容が存在します（スキップ）');
+    console.warn('アーカイブに同じ時間帯の記録が既に存在します（スキップ。内容の訂正は `zlog fix` を使用してください）');
     return;
   }
 
   // セクション末尾（次の見出し直前）に挿入
-  const sectionStart = content.indexOf(heading);
-  const sectionRest = content.slice(sectionStart);
   const nextHeadingOffset = sectionRest.indexOf('\n## ', 1);
   const insertPos = nextHeadingOffset === -1
     ? content.length
@@ -60,7 +82,15 @@ function readArchiveSection(date) {
 function parseArchiveLine(line) {
   const match = line.match(/^\[(\d{4}-\d{2}-\d{2})\]\s+(\d{2}:\d{2})-(\d{2}:\d{2})[^|]*\|[^|]*\|[^|]*\|\s*([A-E]\d*)\./);
   if (!match) return null;
-  return { date: match[1], startTime: match[2], endTime: match[3], categoryCode: match[4] };
+  // 案件種別は 2027年以降の行のみ。旧形式の行は null（案件種別なし）
+  const typeMatch = line.match(/\|\s*案件種別[：:]\s*([^|]*?)\s*(?:\||$)/);
+  return {
+    date: match[1],
+    startTime: match[2],
+    endTime: match[3],
+    categoryCode: match[4],
+    projectType: typeMatch ? typeMatch[1] : null,
+  };
 }
 
 function getArchiveLines(date) {
@@ -69,7 +99,11 @@ function getArchiveLines(date) {
   return section.split('\n').filter((l) => l.trim() && !l.startsWith('##'));
 }
 
-function updateArchiveLine(date, index, newCategoryLabel) {
+/**
+ * アーカイブ行を更新する。業務カテゴリと案件種別は独立して変更できる。
+ * @param {{category?: string, projectType?: string}} changes
+ */
+function updateArchiveLine(date, index, changes) {
   const filePath = getArchiveFilePath(date);
   const heading = `## ${date}: 実績報告`;
   const allLines = fs.readFileSync(filePath, 'utf-8').split('\n');
@@ -82,7 +116,17 @@ function updateArchiveLine(date, index, newCategoryLabel) {
     if (inSection && allLines[i].trim()) {
       if (dataLinesSeen === index) {
         const fields = allLines[i].split('|');
-        fields[3] = ` ${newCategoryLabel} `;
+        if (changes.category) fields[3] = ` ${changes.category} `;
+        if (changes.projectType) {
+          const value = ` 案件種別：${changes.projectType}`;
+          const ti = fields.findIndex((f, n) => n >= 4 && /^\s*案件種別[：:]/.test(f));
+          if (ti >= 0) fields[ti] = value;
+          else {
+            // 旧形式の行は末尾に追加（直前フィールドの末尾空白を整える）
+            fields[fields.length - 1] = fields[fields.length - 1].trimEnd() + ' ';
+            fields.push(value);
+          }
+        }
         allLines[i] = fields.join('|');
         break;
       }

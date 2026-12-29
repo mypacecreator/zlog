@@ -9,6 +9,11 @@ const {
   getPromptTemplate,
 } = require("../utils/config");
 const { appendToArchive, readArchiveSection } = require("../utils/archive");
+const {
+  isEnabledFor,
+  getProjectTypesPrompt,
+  applyProjectTypes,
+} = require("../utils/projectTypes");
 
 function calcDuration(startTime, endTime) {
   const [sh, sm] = startTime.split(":").map(Number);
@@ -26,7 +31,7 @@ function buildInputLines(logs) {
     .join("\n");
 }
 
-function buildPrompt(logs, categories) {
+function buildPrompt(logs, categories, withTypes) {
   const inputLines = buildInputLines(logs);
   const classificationFlow = getClassificationFlow();
 
@@ -40,22 +45,35 @@ function buildPrompt(logs, categories) {
     "  例: [2026-04-26] 09:50-10:05 | プロジェクトX | 要件定義 | A1. クライアントワーク 実作業 🛠️ | 所要：15分",
   ];
 
+  if (withTypes) {
+    systemParts.push(
+      "",
+      "【案件種別（第2の分類軸）】",
+      "- 各行の末尾に ` | 案件種別：コード` を追加する。コードは P1〜P6、判断できない場合は ?、業務カテゴリが A/B 系以外（自社業務・休憩等）の場合は - とする。",
+      "- 業務カテゴリとは独立して判断する。クライアント名だけで決めず、作業内容と契約形態から判断する。",
+      "- 作業名から種別が判断できない場合は憶測で確定せず ? とする。",
+      "  例: [2027-01-05] 09:00-10:00 | 案件A | コーディング | A1. 制作・実装 🛠️ | 所要：60分 | 案件種別：P2",
+    );
+  }
+
   if (classificationFlow) {
     systemParts.push("", classificationFlow);
   }
 
   const system = systemParts.join("\n");
 
-  const user = `カテゴリ体系:\n${categories}\n\n以下のログを上記ルールに従って整形してください:\n${inputLines}`;
+  const typesSection = withTypes ? `\n\n${getProjectTypesPrompt()}` : "";
+  const user = `カテゴリ体系:\n${categories}${typesSection}\n\n以下のログを上記ルールに従って整形してください:\n${inputLines}`;
 
   return { system, user };
 }
 
-function applyCustomTemplate(template, logs, categories) {
+function applyCustomTemplate(template, logs, categories, withTypes) {
   const inputLines = buildInputLines(logs);
 
   const filled = template
     .replaceAll("{CATEGORIES}", categories)
+    .replaceAll("{PROJECT_TYPES}", withTypes ? getProjectTypesPrompt() : "")
     .replaceAll("{LOGS}", inputLines);
 
   return {
@@ -101,10 +119,11 @@ async function handleSummarize(options) {
   }
 
   const categories = getCategories();
+  const withTypes = isEnabledFor(date);
   const customTemplate = getPromptTemplate();
   const { system, user } = customTemplate
-    ? applyCustomTemplate(customTemplate, completedLogs, categories)
-    : buildPrompt(completedLogs, categories);
+    ? applyCustomTemplate(customTemplate, completedLogs, categories, withTypes)
+    : buildPrompt(completedLogs, categories, withTypes);
 
   const model = getModel();
   console.log(`AI処理中... (${model})`);
@@ -130,10 +149,14 @@ async function handleSummarize(options) {
     process.exit(1);
   }
   const rawOutput = textBlock.text.trim();
-  const outputLines = rawOutput
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
+  // 案件種別はコード側で確定する（対応表優先・A/B系以外は「-」・不明は「要確認」）。
+  // カスタムprompt.mdが案件種別を出力しない場合も同様に補完される。
+  const outputLines = applyProjectTypes(
+    rawOutput
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean),
+  );
 
   if (outputLines.length !== completedLogs.length) {
     console.warn(

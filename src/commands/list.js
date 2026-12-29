@@ -1,6 +1,7 @@
 const { readAllLogs } = require('../utils/csv');
 const { resolveTargetDate } = require('../utils/time');
 const { readArchiveSection, parseArchiveLine } = require('../utils/archive');
+const { loadProjectTypes, parseTypeInput, toLabel } = require('../utils/projectTypes');
 
 async function handleList(options) {
   const date = resolveTargetDate(options.date);
@@ -9,8 +10,19 @@ async function handleList(options) {
 
   let filteredLogs = targetDateLogs;
 
-  if (options.category) {
-    const categoryPrefix = options.category.toUpperCase();
+  let typeLabel = null;
+  if (options.type) {
+    const parsed = loadProjectTypes() ? parseTypeInput(options.type) : null;
+    if (!parsed) {
+      console.error(`エラー: 案件種別 "${options.type}" が見つかりません（P1〜P6、?（要確認）、-（該当なし））。`);
+      process.exitCode = 1;
+      return;
+    }
+    typeLabel = toLabel(parsed);
+  }
+
+  if (options.category || typeLabel) {
+    const categoryPrefix = options.category ? options.category.toUpperCase() : null;
     const archiveSection = readArchiveSection(date);
 
     if (!archiveSection) {
@@ -23,7 +35,8 @@ async function handleList(options) {
       archiveSection
         .split('\n')
         .map(parseArchiveLine)
-        .filter((e) => e && e.categoryCode.startsWith(categoryPrefix))
+        .filter((e) => e && (!categoryPrefix || e.categoryCode.startsWith(categoryPrefix)))
+        .filter((e) => !typeLabel || e.projectType === typeLabel)
         .map((e) => `${e.date}|${e.startTime}|${e.endTime}`)
     );
 
@@ -38,7 +51,9 @@ async function handleList(options) {
     return;
   }
 
-  const label = options.category ? ` [カテゴリ: ${options.category.toUpperCase()}]` : '';
+  const label =
+    (options.category ? ` [カテゴリ: ${options.category.toUpperCase()}]` : '') +
+    (typeLabel ? ` [案件種別: ${typeLabel}]` : '');
   console.error(`\n${date}のログ${label} (${filteredLogs.length}件)\n`);
 
   filteredLogs.forEach((log) => {

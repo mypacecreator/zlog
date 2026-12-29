@@ -26,7 +26,8 @@ program
 program
   .command('fix [line] [code]')
   .alias('f')
-  .description('アーカイブのカテゴリを手動修正')
+  .description('アーカイブのカテゴリ・案件種別を手動修正')
+  .option('-t, --type <code>', '案件種別を修正 (P1〜P6、?=要確認、-=該当なし)')
   .option('-d, --date <date>', '対象日付（YYYY-MM-DD）、省略時は今日')
   .action((line, code, options) => {
     handleFix(options, line, code).catch((err) => {
@@ -42,6 +43,7 @@ program
   .description('当日または指定日のログ一覧を表示')
   .option('-d, --date <date>', '対象日付(YYYY-MM-DD)、省略時は今日')
   .option('-c, --category <code>', 'カテゴリコードで絞り込み (例: A, A1, B)')
+  .option('-t, --type <code>', '案件種別で絞り込み (P1〜P6、?=要確認、-=該当なし)')
   .action((options) => {
     handleList(options).catch((err) => {
       console.error('エラー:', err.message);
