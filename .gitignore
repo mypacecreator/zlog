@@ -3,3 +3,8 @@ _logs/
 _archives/
 config.json
 *.log
+
+# 個人・クライアント固有の設定（公開しない）。*.example.json をコピーして作成する
+config/categories.json
+config/project-types.json
+config/prompt.md

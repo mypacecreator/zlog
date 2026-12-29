@@ -278,6 +278,27 @@ zlog config set api_key sk-ant-xxxxxxxx
 export ANTHROPIC_API_KEY=sk-ant-xxxxxxxx
 ```
 
+### 設定ファイルの準備（初回のみ）
+
+個人・クライアント固有の内容が公開リポジトリに入らないよう、設定ファイルは **サンプル（`*.example.json`）のみをGit管理**しています。実際に使うファイルはサンプルをコピーして作成してください（コピー先は `.gitignore` で除外されます）。
+
+```bash
+cp config/categories.example.json config/categories.json
+cp config/project-types.example.json config/project-types.json
+```
+
+| ファイル | 内容 | Git管理 |
+|---|---|---|
+| `config/categories.example.json` | 業務カテゴリのサンプル | する |
+| `config/project-types.example.json` | 案件種別のサンプル（`mappings` は空） | する |
+| `config/categories.json` | 実際に使うカテゴリ定義 | しない |
+| `config/project-types.json` | 実際に使う案件種別・対応表 | しない |
+| `config/prompt.md` | AIプロンプトのカスタマイズ（任意） | しない |
+
+実運用ファイルがない状態で `summarize` などを実行すると、コピーのコマンドを表示してエラーになります。
+
+> **既存の利用者へ:** 以前のバージョンで `config/categories.json` を編集している場合は、アップデート（`git pull`）の前にバックアップを取ってください。追跡対象から外れるため、pull 時に削除される・コンフリクトする場合があります。pull 後に元の場所へ戻せば、そのまま使えます。
+
 ### カテゴリ体系のカスタマイズ
 
 `config/categories.json` を編集するとカテゴリ定義を変更できます。
@@ -357,7 +378,14 @@ export ANTHROPIC_API_KEY=sk-ant-xxxxxxxx
 
 - `enabledFrom`: この日付以降の要約にのみ案件種別を付与します（それ以前の行は従来形式のまま）
 - `mappings`: `project` は入力した案件名と完全一致で照合します。`from` / `to`（省略可）で契約期間を指定でき、期間付きのエントリが優先されます
-- このファイルを削除すると案件種別機能は無効になり、従来どおり動作します
+  - 期間付きの契約: `{ "project": "案件名", "type": "P1", "from": "2027-01-01", "to": "2027-12-31" }`
+  - 終了日なし（更新が続く契約）: `to` を省略します
+  - 期間を問わない既定: `from` / `to` の両方を省略します（期間付きに一致しなければこちらが使われます）
+  - 単発の1日: `from` と `to` に同じ日付を指定します
+  - どれにも一致しない案件は、AIの提案または `要確認` になります
+  - 同じ案件名でも契約ごとに別エントリで登録できます（`config/project-types.example.json` に記載例があります）
+- `config/project-types.json` はGit管理外です。実際の案件名・契約期間は、このファイルにだけ書いてください（サンプルには書かない）
+- 案件種別を使わない場合は、`enabledFrom` を遠い未来の日付（例: `"9999-12-31"`）にすると、付与されなくなります
 - 2026年以前のアーカイブ（案件種別なし）もそのまま読み取れます。過去ログの書き換えは不要です
 
 > **再要約について:** 同じ日に `zlog summarize` を再実行した場合、同じ時間帯（日付＋開始＋終了）の行は追記されず、既存行が保持されます。手動修正（`zlog fix`）が上書きされることはありません。

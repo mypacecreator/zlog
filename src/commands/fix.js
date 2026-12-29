@@ -46,7 +46,7 @@ async function handleFix(options, lineNum, categoryCode) {
 
   if (options.type) {
     if (!loadProjectTypes()) {
-      console.error('エラー: config/project-types.json が見つからないため案件種別は使用できません。');
+      console.error('エラー: config/project-types.json を読み込めないため案件種別は使用できません（JSONの形式を確認してください）。');
       process.exit(1);
     }
     const parsed = parseTypeInput(options.type);

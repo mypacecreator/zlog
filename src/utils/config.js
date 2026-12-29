@@ -54,16 +54,26 @@ function getModel() {
   return readConfig().model || DEFAULTS.model;
 }
 
+/**
+ * 実運用の設定ファイル（Git管理外）が無い場合のエラーを組み立てる。
+ * 公開リポジトリには *.example.json のみを置き、利用者がコピーして使う。
+ */
+function missingConfigError(name) {
+  const base = name.replace(/\.json$/, '');
+  return new Error(
+    `config/${name} が見つかりません。サンプルをコピーして作成してください:\n` +
+      `  cp config/${base}.example.json config/${name}`,
+  );
+}
+
 function getCategoriesJson() {
   const jsonFile = path.join(CONFIG_DIR, 'categories.json');
-  if (fs.existsSync(jsonFile)) {
-    try {
-      return JSON.parse(fs.readFileSync(jsonFile, 'utf-8'));
-    } catch (_) {
-      return DEFAULT_CATEGORIES_JSON;
-    }
+  if (!fs.existsSync(jsonFile)) throw missingConfigError('categories.json');
+  try {
+    return JSON.parse(fs.readFileSync(jsonFile, 'utf-8'));
+  } catch (_) {
+    return DEFAULT_CATEGORIES_JSON;
   }
-  return DEFAULT_CATEGORIES_JSON;
 }
 
 function getCategories() {
@@ -109,4 +119,4 @@ function getPromptTemplate() {
   return null;
 }
 
-module.exports = { readConfig, writeConfig, getApiKey, getModel, getCategoriesJson, getCategories, getClassificationFlow, parseCategoryLabel, getPromptTemplate };
+module.exports = { missingConfigError, readConfig, writeConfig, getApiKey, getModel, getCategoriesJson, getCategories, getClassificationFlow, parseCategoryLabel, getPromptTemplate };

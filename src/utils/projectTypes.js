@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { CONFIG_DIR } = require('../constants');
+const { missingConfigError } = require('./config');
 
 // アーカイブ上の特殊値
 const NONE_LABEL = '-'; // 案件種別が該当しない（自社業務・休憩等）
@@ -10,25 +11,26 @@ const FIELD_PREFIX = '案件種別：';
 let cache;
 
 /**
- * config/project-types.json を読み込む。存在しない/不正な場合は null（機能無効）
+ * config/project-types.json を読み込む。
+ * ファイルが無い場合はエラー（*.example.json のコピーを促す）。JSONとして不正な場合は null（機能無効）。
+ * 機能を使わない場合は "enabledFrom" に遠い未来の日付（例: 9999-12-31）を設定する。
  */
 function loadProjectTypes() {
   if (cache !== undefined) return cache;
   const file = path.join(CONFIG_DIR, 'project-types.json');
+  if (!fs.existsSync(file)) throw missingConfigError('project-types.json');
   cache = null;
-  if (fs.existsSync(file)) {
-    try {
-      const json = JSON.parse(fs.readFileSync(file, 'utf-8'));
-      if (json && json.types && typeof json.types === 'object') {
-        cache = {
-          enabledFrom: json.enabledFrom || null,
-          types: json.types,
-          mappings: Array.isArray(json.mappings) ? json.mappings : [],
-        };
-      }
-    } catch (_) {
-      cache = null;
+  try {
+    const json = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    if (json && json.types && typeof json.types === 'object') {
+      cache = {
+        enabledFrom: json.enabledFrom || null,
+        types: json.types,
+        mappings: Array.isArray(json.mappings) ? json.mappings : [],
+      };
     }
+  } catch (_) {
+    cache = null;
   }
   return cache;
 }
