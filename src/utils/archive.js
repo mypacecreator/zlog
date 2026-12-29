@@ -107,7 +107,12 @@ function parseArchiveEntry(line) {
   const base = parseArchiveLine(line);
   if (!base) return null;
   const fields = line.split('|');
-  const dur = line.match(/所要[：:]\s*(\d+)\s*分/);
+  // 所要時間は独立したフィールド（完全一致）から読む。案件名・作業内容中の「所要：○分」は無視する
+  const durFields = fields
+    .slice(4)
+    .map((f) => f.trim().match(/^所要[：:]\s*(\d+)\s*分$/))
+    .filter(Boolean);
+  const dur = durFields.length > 0 ? durFields[durFields.length - 1] : null;
   return { ...base, project: fields[1].trim(), minutes: dur ? parseInt(dur[1], 10) : 0 };
 }
 
