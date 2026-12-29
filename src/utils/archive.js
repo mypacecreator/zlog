@@ -83,7 +83,13 @@ function parseArchiveLine(line) {
   const match = line.match(/^\[(\d{4}-\d{2}-\d{2})\]\s+(\d{2}:\d{2})-(\d{2}:\d{2})[^|]*\|[^|]*\|[^|]*\|\s*([A-E]\d*)\./);
   if (!match) return null;
   // 案件種別は 2027年以降の行のみ。旧形式の行は null（案件種別なし）
-  const typeMatch = line.match(/\|\s*案件種別[：:]\s*([^|]*?)\s*(?:\||$)/);
+  // 行全体ではなく、区切り（|）で分けた独立フィールドから判定する（作業内容中の文字列を誤読しない）
+  const typeFields = line
+    .split('|')
+    .slice(4)
+    .map((f) => f.trim().match(/^案件種別[：:]\s*(.*)$/))
+    .filter(Boolean);
+  const typeMatch = typeFields.length > 0 ? typeFields[typeFields.length - 1] : null;
   return {
     date: match[1],
     startTime: match[2],
