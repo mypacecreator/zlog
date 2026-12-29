@@ -93,6 +93,25 @@ function parseArchiveLine(line) {
   };
 }
 
+/**
+ * 集計用にアーカイブ行を解析する（所要時間・案件名を含む）
+ * projectType: 旧形式の行は null
+ */
+function parseArchiveEntry(line) {
+  const base = parseArchiveLine(line);
+  if (!base) return null;
+  const fields = line.split('|');
+  const dur = line.match(/所要[：:]\s*(\d+)\s*分/);
+  return { ...base, project: fields[1].trim(), minutes: dur ? parseInt(dur[1], 10) : 0 };
+}
+
+/** 月（YYYY-MM）のアーカイブ全行を返す。ファイルがなければ null */
+function readArchiveMonth(yearMonth) {
+  const filePath = getArchiveFilePath(`${yearMonth}-01`);
+  if (!fs.existsSync(filePath)) return null;
+  return fs.readFileSync(filePath, 'utf-8').split('\n').filter((l) => l.trim() && !l.startsWith('##'));
+}
+
 function getArchiveLines(date) {
   const section = readArchiveSection(date);
   if (!section) return [];
@@ -137,4 +156,4 @@ function updateArchiveLine(date, index, changes) {
   fs.writeFileSync(filePath, allLines.join('\n'), 'utf-8');
 }
 
-module.exports = { appendToArchive, readArchiveSection, parseArchiveLine, getArchiveLines, updateArchiveLine };
+module.exports = { appendToArchive, readArchiveSection, parseArchiveLine, parseArchiveEntry, readArchiveMonth, getArchiveLines, updateArchiveLine };
