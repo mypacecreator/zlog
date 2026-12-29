@@ -7,6 +7,7 @@ const { handleSummarize } = require('../src/commands/summarize');
 const { handleList } = require('../src/commands/list');
 const { handleConfigList, handleConfigSet, handleConfigGet } = require('../src/commands/config');
 const { handleFix } = require('../src/commands/fix');
+const { handleStats } = require('../src/commands/stats');
 const packageJson = require('../package.json');
 
 // --- Subcommand: summarize (alias: s) ---
@@ -51,6 +52,18 @@ program
     });
   });
 
+// --- Subcommand: stats ---
+program
+  .command('stats')
+  .description('月別の案件種別・案件別の時間集計（summarize済みのアーカイブが対象）')
+  .option('-m, --month <month>', '対象月（YYYY-MM）、省略時は今月')
+  .action((options) => {
+    handleStats(options).catch((err) => {
+      console.error('エラー:', err.message);
+      process.exit(1);
+    });
+  });
+
 // --- Subcommand: config ---
 const configCmd = program
   .command('config')
@@ -85,7 +98,7 @@ program
     }
 
     // サブコマンドはここでは処理しない（commanderが既にルーティング済み）
-    const subcommands = ['summarize', 's', 'fix', 'f', 'list', 'l', 'config'];
+    const subcommands = ['summarize', 's', 'fix', 'f', 'list', 'l', 'stats', 'config'];
     if (subcommands.includes(args[0])) return;
 
     const parsed = parseArgs(args);
