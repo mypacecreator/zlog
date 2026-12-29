@@ -72,26 +72,40 @@ function toLabel(parsed) {
   return loadProjectTypes().types[parsed.code].label;
 }
 
-/** 案件名・日付から対応表で種別を決定する（具体的な案件・期間を優先） */
+/** 案件名を空白（全角・半角）区切りのタグに分け、大文字・小文字を区別せず比較できる形にする */
+function tokenize(project) {
+  return String(project || '')
+    .split(/[\s\u3000]+/)
+    .filter(Boolean)
+    .map((t) => t.toLowerCase());
+}
+
+/**
+ * 案件名・日付から対応表で種別を決定する。
+ * 対応表の案件名のタグがすべてログの案件名に含まれていれば一致（順序は問わない）。
+ * 複数一致した場合の優先順: タグ数が多い（具体的）→ 期間付き → 開始日が新しい
+ */
 function resolveByMapping(project, date) {
   const cfg = loadProjectTypes();
   if (!cfg || !project) return null;
-  const hits = cfg.mappings.filter(
-    (m) =>
-      m &&
-      m.project === project &&
-      cfg.types[m.type] &&
-      (!m.from || date >= m.from) &&
-      (!m.to || date <= m.to),
-  );
+  const have = new Set(tokenize(project));
+  const hits = [];
+  for (const m of cfg.mappings) {
+    if (!m || !cfg.types[m.type]) continue;
+    if (m.from && date < m.from) continue;
+    if (m.to && date > m.to) continue;
+    const want = tokenize(m.project);
+    if (want.length === 0 || !want.every((t) => have.has(t))) continue;
+    hits.push({ m, size: new Set(want).size });
+  }
   if (hits.length === 0) return null;
-  // 期間指定ありを優先し、同条件なら開始日が新しいものを優先
   hits.sort((a, b) => {
-    const spec = (x) => (x.from || x.to ? 1 : 0);
+    if (a.size !== b.size) return b.size - a.size;
+    const spec = (x) => (x.m.from || x.m.to ? 1 : 0);
     if (spec(a) !== spec(b)) return spec(b) - spec(a);
-    return (b.from || '').localeCompare(a.from || '');
+    return (b.m.from || '').localeCompare(a.m.from || '');
   });
-  return { kind: 'code', code: hits[0].type };
+  return { kind: 'code', code: hits[0].m.type };
 }
 
 /** プロンプト用の案件種別体系テキスト */
