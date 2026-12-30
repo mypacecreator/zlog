@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { CONFIG_DIR } = require('../constants');
-const { missingConfigError } = require('./config');
+const { missingConfigError, parseCategoryLabel } = require('./config');
 
 // アーカイブ上の特殊値
 const NONE_LABEL = '-'; // 案件種別が該当しない（自社業務・休憩等）
@@ -84,6 +84,7 @@ function tokenize(project) {
  * 案件名・日付から対応表で種別を決定する。
  * 対応表の案件名のタグがすべてログの案件名に含まれていれば一致（順序は問わない）。
  * 複数一致した場合の優先順: タグ数が多い（具体的）→ 期間付き → 開始日が新しい
+ * 対応表に有効な "category"（例: "A4"）があれば、業務カテゴリの強制指定として category に返す。
  */
 function resolveByMapping(project, date) {
   const cfg = loadProjectTypes();
@@ -105,7 +106,11 @@ function resolveByMapping(project, date) {
     if (spec(a) !== spec(b)) return spec(b) - spec(a);
     return (b.m.from || '').localeCompare(a.m.from || '');
   });
-  return { kind: 'code', code: hits[0].m.type };
+  const { type, category } = hits[0].m;
+  const result = { kind: 'code', code: type };
+  const label = category ? parseCategoryLabel(String(category).toUpperCase()) : null;
+  if (label) result.category = label;
+  return result;
 }
 
 /** プロンプト用の案件種別体系テキスト */
@@ -133,27 +138,38 @@ function extractTypeField(line) {
  * summarize の出力行へ案件種別を確定付与する。
  * 優先順位: 業務カテゴリがA/B以外→「-」 / 対応表 / AI提案（有効コードのみ） / 要確認
  * 付与対象外の日付（enabledFrom 以前）や解析できない行は変更しない。
+ * logs（入力ログ）が行数一致で渡された場合、案件名が空のログは自社業務として「-」にする
+ * （AIが案件名を「自社」と補い、B3等に分類した場合も「要確認」にしない）。
  */
-function applyProjectTypes(lines) {
-  return lines.map((line) => {
+function applyProjectTypes(lines, logs) {
+  const aligned = Array.isArray(logs) && logs.length === lines.length;
+  return lines.map((line, idx) => {
     const dateMatch = line.match(/^\[(\d{4}-\d{2}-\d{2})\]/);
     if (!dateMatch || !isEnabledFor(dateMatch[1])) return line;
 
     const fields = line.split('|');
     if (fields.length < 5) return line;
-    const catMatch = fields[3].trim().match(/^([A-E]\d*)\./);
-    if (!catMatch) return line;
+    if (!fields[3].trim().match(/^([A-E]\d*)\./)) return line;
 
     const typeField = extractTypeField(line);
     const base = fields
       .filter((_, i) => !typeField || i !== typeField.index)
       .map((f) => f.trim());
 
+    // 対応表でカテゴリが強制指定されている案件は、AIの判定より優先する
+    // 照合は入力ログの案件名で行う（AIが出力の案件名からタグを落とすことがあるため）
+    const inputProject = aligned ? String(logs[idx].project || '').trim() : '';
+    const mapped = resolveByMapping(inputProject || base[1], dateMatch[1]);
+    if (mapped && mapped.category) base[3] = mapped.category;
+    const major = base[3].match(/^([A-E])\d*\./)[1];
+
+    const noProject = aligned && !String(logs[idx].project || '').trim();
+
     let parsed;
-    if (!['A', 'B'].includes(catMatch[1][0])) {
+    if (noProject || !['A', 'B'].includes(major)) {
       parsed = { kind: 'none' };
     } else {
-      parsed = resolveByMapping(base[1], dateMatch[1]);
+      parsed = mapped;
       if (!parsed) {
         const ai = typeField ? parseTypeInput(typeField.value) : null;
         parsed = ai && ai.kind === 'code' ? ai : { kind: 'unknown' };
