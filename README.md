@@ -383,6 +383,7 @@ cp config/project-types.example.json config/project-types.json
   - 期間を問わない既定: `from` / `to` の両方を省略します
   - 単発の1日: `from` と `to` に同じ日付を指定します
   - どれにも一致しない案件は、AIの提案または `要確認` になります
+  - 業務カテゴリを強制したい案件は、エントリに `category`（例: `"A4"`）を指定します。AIの判定に関わらず、そのカテゴリで出力されます（例: `{ "project": "顧客名 案件タグ", "type": "P1", "category": "A4" }`）。存在しないコードは無視されます
   - 同じ案件名でも契約ごとに別エントリで登録できます（`config/project-types.example.json` に記載例があります）
 
 > **案件名の照合は「タグ単位」です。**

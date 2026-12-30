@@ -156,6 +156,7 @@ async function handleSummarize(options) {
       .split("\n")
       .map((l) => l.trim())
       .filter(Boolean),
+    completedLogs,
   );
 
   if (outputLines.length !== completedLogs.length) {
